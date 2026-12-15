@@ -6,6 +6,7 @@ import AdminIcon from '../components/AdminIcon';
 
 const MENU = [
   { to: '/admin/dashboard', icon: 'dashboard', label: 'Dashboard' },
+  { to: '/admin/analytics', icon: 'analytics', label: 'Analytics' },
   { to: '/admin/hero', icon: 'image', label: 'Hero Section' },
   { to: '/admin/products', icon: 'product', label: 'Products' },
   { to: '/admin/categories', icon: 'categories', label: 'Categories' },
@@ -25,6 +26,7 @@ const MENU = [
 
 const TITLES = {
   '/admin/dashboard': 'Dashboard Overview',
+  '/admin/analytics': 'Business Analytics',
   '/admin/hero': 'Hero Section',
   '/admin/products': 'Products',
   '/admin/categories': 'Categories',

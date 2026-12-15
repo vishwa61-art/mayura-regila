@@ -23,6 +23,7 @@ import TrackOrder from './pages/TrackOrder';
 import AdminLogin from './admin/pages/AdminLogin';
 import AdminLayout from './admin/layout/AdminLayout';
 import AdminDashboardPage from './admin/pages/Dashboard';
+import AdminAnalytics from './admin/pages/Analytics';
 import AdminProducts from './admin/pages/Products';
 import AdminCategories from './admin/pages/Categories';
 import AdminCollections from './admin/pages/Collections';
@@ -69,6 +70,7 @@ function AppLayout() {
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route element={<AdminLayout />}>
           <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
+          <Route path="/admin/analytics" element={<AdminAnalytics />} />
           <Route path="/admin/products" element={<AdminProducts />} />
           <Route path="/admin/categories" element={<AdminCategories />} />
           <Route path="/admin/collections" element={<AdminCollections />} />

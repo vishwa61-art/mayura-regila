@@ -7,23 +7,41 @@ export const DailyRevenueChart = ({ data, large = false }) => {
   const [hoverIdx, setHoverIdx] = React.useState(null);
   const width = 760;
   const height = large ? 430 : 260;
-  const pad = { top: 20, right: 24, bottom: 40, left: 76 };
+  const pad = { top: 24, right: 24, bottom: 40, left: 76 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
   const max = Math.max(1, ...data.map((d) => Number(d.revenue || 0)));
   const step = data.length > 1 ? plotWidth / (data.length - 1) : plotWidth;
+  const baseY = pad.top + plotHeight;
   const point = (value, index) => ({
     x: pad.left + step * index,
-    y: pad.top + plotHeight - (Number(value || 0) / max) * plotHeight,
+    y: baseY - (Number(value || 0) / max) * plotHeight,
   });
   const points = data.map((d, index) => point(d.revenue, index));
-  const path = points.map((p, index) => `${index ? 'L' : 'M'} ${p.x} ${p.y}`).join(' ');
+
+  // Smooth cubic Bezier curve for the area/line
+  const smoothPath = points.reduce((acc, p, i) => {
+    if (i === 0) return `M ${p.x} ${p.y}`;
+    const prev = points[i - 1];
+    const cx = (prev.x + p.x) / 2;
+    return `${acc} C ${cx} ${prev.y}, ${cx} ${p.y}, ${p.x} ${p.y}`;
+  }, '');
+  const areaPath = points.length
+    ? `${smoothPath} L ${points[points.length - 1].x} ${baseY} L ${points[0].x} ${baseY} Z`
+    : '';
+  const barW = Math.max(4, Math.min(16, step * 0.45));
   const labelIndexes = data.map((_, index) => index).filter((index) => index % 5 === 0 || index === data.length - 1);
   const active = hoverIdx == null ? null : data[hoverIdx];
 
   return (
     <div className="daily-revenue-chart">
       <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" onMouseLeave={() => setHoverIdx(null)}>
+        <defs>
+          <linearGradient id="dailyAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#C9A227" stopOpacity="0.35" />
+            <stop offset="100%" stopColor="#C9A227" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
         {[0, 1, 2, 3, 4].map((index) => {
           const value = max - (max / 4) * index;
           const y = pad.top + (plotHeight / 4) * index;
@@ -34,16 +52,40 @@ export const DailyRevenueChart = ({ data, large = false }) => {
             </g>
           );
         })}
-        <path d={path || `M ${pad.left} ${pad.top + plotHeight}`} fill="none" stroke="#C9A227" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        {areaPath && <path d={areaPath} fill="url(#dailyAreaGrad)" />}
+        {points.map((p, index) => {
+          const bh = Math.max(0, baseY - p.y);
+          return bh > 0 ? (
+            <rect
+              key={`bar-${data[index].date}`}
+              x={p.x - barW / 2}
+              y={p.y}
+              width={barW}
+              height={bh}
+              rx="3"
+              fill="#C9A227"
+              opacity={hoverIdx === index ? 0.45 : 0.22}
+            />
+          ) : null;
+        })}
+        <path d={smoothPath || `M ${pad.left} ${baseY}`} fill="none" stroke="#B68B14" strokeWidth="2.75" strokeLinejoin="round" strokeLinecap="round" />
         {points.map((p, index) => (
-          <circle key={data[index].date} cx={p.x} cy={p.y} r={hoverIdx === index ? 6 : 3.5} fill="#C9A227" onMouseEnter={() => setHoverIdx(index)} />
+          <circle
+            key={data[index].date}
+            cx={p.x}
+            cy={p.y}
+            r={hoverIdx === index ? 6 : (Number(data[index].revenue || 0) > 0 ? 4 : 2)}
+            fill={hoverIdx === index ? '#7a1f2b' : '#C9A227'}
+            stroke="#fff"
+            strokeWidth={hoverIdx === index ? 2 : 0}
+          />
         ))}
         {labelIndexes.map((index) => {
           const date = new Date(`${data[index].date}T00:00:00`);
           const label = date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
           return <text key={data[index].date} x={points[index].x} y={height - 12} textAnchor="middle" fontSize="10" fill="var(--a-text-soft)">{label}</text>;
         })}
-        {hoverIdx != null && <line x1={points[hoverIdx].x} x2={points[hoverIdx].x} y1={pad.top} y2={pad.top + plotHeight} stroke="var(--a-gold)" strokeDasharray="3 3" />}
+        {hoverIdx != null && <line x1={points[hoverIdx].x} x2={points[hoverIdx].x} y1={pad.top} y2={baseY} stroke="var(--a-gold)" strokeDasharray="3 3" />}
         {data.map((d, index) => (
           <rect key={`hit-${d.date}`} x={Math.max(pad.left, points[index].x - step / 2)} y={pad.top} width={step} height={plotHeight} fill="transparent" onMouseEnter={() => setHoverIdx(index)} />
         ))}
@@ -239,67 +281,67 @@ export const PieChart = ({ data, size = 190 }) => {
  * trend line drawn across the bar tops and a %-change badge per month.
  */
 export const StockTrendChart = ({ data }) => {
+  const [hoverIdx, setHoverIdx] = React.useState(null);
   if (!data.length) return <div className="empty-table">No revenue history yet.</div>;
 
   const max = Math.max(1, ...data.map((d) => d.revenue));
   const width = 640;
-  const height = 190;
-  const padX = 26;
-  // Bars stay readable even when most months have little/no revenue yet:
-  // a real value gets a real proportional height, a true-zero month still
-  // gets a small visible stub instead of vanishing into the white background.
-  const minBarHeight = 6;
-  const barGap = data.length ? (width - padX * 2) / data.length : 0;
-
-  const points = data.map((d, i) => {
-    const x = padX + barGap * i + barGap / 2;
-    const barHeight = d.revenue > 0 ? Math.max((d.revenue / max) * (height - 30), minBarHeight) : 0;
-    const y = height - barHeight - 4;
-    return { x, y };
-  });
-  const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  const height = 210;
+  const pad = { top: 26, right: 20, bottom: 32, left: 20 };
+  const plotH = height - pad.top - pad.bottom;
+  const baseY = pad.top + plotH;
+  const slot = (width - pad.left - pad.right) / data.length;
+  const barW = Math.min(44, slot * 0.56);
+  const active = hoverIdx != null ? data[hoverIdx] : null;
 
   return (
-    <div className="stock-chart-wrap">
-      <svg width="100%" height={height + 40} viewBox={`0 0 ${width} ${height + 40}`} preserveAspectRatio="xMidYMid meet">
-        {/* Faint reference gridlines so a chart with mostly-small bars still reads as "populated" rather than blank */}
-        {[0, 1, 2, 3].map((i) => (
-          <line
-            key={`grid${i}`}
-            x1={padX}
-            x2={width - padX}
-            y1={4 + (i * (height - 30)) / 3}
-            y2={4 + (i * (height - 30)) / 3}
-            stroke="var(--a-border)"
-            strokeDasharray="3 4"
-          />
-        ))}
-        {/* Baseline so a run of zero-revenue months still shows an axis instead of empty white space */}
-        <line x1={padX} x2={width - padX} y1={height - 4} y2={height - 4} stroke="var(--a-border)" strokeWidth="1.5" />
+    <div className="stock-chart-wrap" style={{ position: 'relative' }}>
+      <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" onMouseLeave={() => setHoverIdx(null)}>
+        <defs>
+          <linearGradient id="monthlyGoldBar" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#D4AF37" />
+            <stop offset="100%" stopColor="#9A7214" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3].map((i) => {
+          const y = pad.top + (i * plotH) / 3;
+          return <line key={`grid${i}`} x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="var(--a-border)" strokeDasharray="3 4" />;
+        })}
+        <line x1={pad.left} x2={width - pad.right} y1={baseY} y2={baseY} stroke="var(--a-border)" strokeWidth="1.5" />
         {data.map((d, i) => {
-          const prev = i > 0 ? data[i - 1].revenue : null;
-          const isUp = prev == null ? null : d.revenue >= prev;
-          const barHeight = d.revenue > 0 ? Math.max((d.revenue / max) * (height - 30), minBarHeight) : minBarHeight * 0.4;
-          const x = padX + barGap * i + barGap * 0.22;
-          const barWidth = barGap * 0.56;
-          const y = height - barHeight - 4;
-          const pctChange = prev ? Math.round(((d.revenue - prev) / prev) * 100) : null;
-          const color = isUp === null ? '#a3811a' : isUp ? '#267343' : '#a52d22';
+          const rev = Number(d.revenue || 0);
+          const barH = rev > 0 ? Math.max((rev / max) * plotH, 10) : 4;
+          const x = pad.left + slot * i + (slot - barW) / 2;
+          const y = baseY - barH;
+          const isHover = hoverIdx === i;
           return (
-            <g key={d.month}>
-              <rect x={x} y={y} width={barWidth} height={barHeight} rx="3" fill={color} opacity="0.85" />
-              {pctChange !== null && (
-                <text x={x + barWidth / 2} y={y - 8} textAnchor="middle" fontSize="10" fontWeight="700" fill={color}>
-                  {pctChange >= 0 ? `▲${pctChange}%` : `▼${Math.abs(pctChange)}%`}
+            <g key={d.month} onMouseEnter={() => setHoverIdx(i)} style={{ cursor: 'pointer' }}>
+              <rect
+                x={x}
+                y={y}
+                width={barW}
+                height={barH}
+                rx="6"
+                fill={rev > 0 ? 'url(#monthlyGoldBar)' : '#e6dfd3'}
+                opacity={hoverIdx == null || isHover ? 1 : 0.55}
+              />
+              {rev > 0 && (
+                <text x={x + barW / 2} y={y - 7} textAnchor="middle" fontSize="10" fontWeight="700" fill="#7a1f2b">
+                  {formatCurrency(rev)}
                 </text>
               )}
-              <text x={x + barWidth / 2} y={height + 20} textAnchor="middle" fontSize="10" fill="#6f6560">{d.label}</text>
+              <text x={x + barW / 2} y={baseY + 18} textAnchor="middle" fontSize="10.5" fill="var(--a-text-soft)">{d.label}</text>
             </g>
           );
         })}
-        {points.length > 1 && <path d={linePath} fill="none" stroke="#c9a227" strokeWidth="2" strokeDasharray="4 3" />}
-        {points.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="3" fill="#c9a227" />)}
       </svg>
+      {active && (
+        <div className="statistic-tooltip" style={{ left: `${((pad.left + slot * hoverIdx + slot / 2) / width) * 100}%` }}>
+          <strong>{active.label}</strong>
+          <span><i style={{ background: '#C9A227' }} />Revenue: {formatCurrency(active.revenue)}</span>
+          <span>Orders: {active.orders || 0}</span>
+        </div>
+      )}
     </div>
   );
 };
@@ -355,22 +397,20 @@ export const MultiLineChart = ({ data, large = false }) => {
   const [hoverIdx, setHoverIdx] = React.useState(null);
   const width = 640;
   const height = large ? 430 : 220;
-  const padX = 28;
-  const padY = 22;
+  const pad = { top: 24, right: 24, bottom: 28, left: 24 };
 
   if (!data.length) return <div className="empty-table">Not enough data yet.</div>;
 
-  const maxRevenue = Math.max(1, ...data.map((d) => d.revenue));
-  const maxOrders = Math.max(1, ...data.map((d) => d.orders));
-  const stepX = data.length > 1 ? (width - padX * 2) / (data.length - 1) : 0;
-  const plotY = (val, max) => height - padY - (val / max) * (height - padY * 2);
-
-  const revenuePts = data.map((d, i) => ({ x: padX + stepX * i, y: plotY(d.revenue, maxRevenue) }));
-  const ordersPts = data.map((d, i) => ({ x: padX + stepX * i, y: plotY(d.orders, maxOrders) }));
-  const linePath = (pts) => pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  const maxRevenue = Math.max(1, ...data.map((d) => Number(d.revenue || 0)));
+  const maxOrders = Math.max(1, ...data.map((d) => Number(d.orders || 0)));
+  const plotH = height - pad.top - pad.bottom;
+  const baseY = pad.top + plotH;
+  const slot = (width - pad.left - pad.right) / data.length;
+  const barW = Math.max(8, Math.min(22, slot * 0.28));
+  const gap = 4;
 
   const active = hoverIdx != null ? data[hoverIdx] : null;
-  const activeX = hoverIdx != null ? revenuePts[hoverIdx].x : 0;
+  const activeX = hoverIdx != null ? pad.left + slot * hoverIdx + slot / 2 : 0;
 
   return (
     <div className="statistic-chart-wrap">
@@ -381,55 +421,52 @@ export const MultiLineChart = ({ data, large = false }) => {
         preserveAspectRatio="xMidYMid meet"
         onMouseLeave={() => setHoverIdx(null)}
       >
-        {[0, 1, 2, 3].map((i) => (
-          <line
-            key={i}
-            x1={padX}
-            x2={width - padX}
-            y1={padY + (i * (height - padY * 2)) / 3}
-            y2={padY + (i * (height - padY * 2)) / 3}
-            stroke="var(--a-border)"
-            strokeDasharray="3 4"
-          />
-        ))}
-        <path d={linePath(revenuePts)} fill="none" stroke="#C9A227" strokeWidth="2.5" />
-        <path d={linePath(ordersPts)} fill="none" stroke="#2C6E9E" strokeWidth="2.5" />
-        {hoverIdx != null && (
-          <line x1={activeX} x2={activeX} y1={padY} y2={height - padY} stroke="var(--a-gold)" strokeDasharray="3 3" />
-        )}
-        {revenuePts.map((p, i) => (
-          <circle key={`r${i}`} cx={p.x} cy={p.y} r={hoverIdx === i ? 5 : 3} fill="#C9A227" />
-        ))}
-        {ordersPts.map((p, i) => (
-          <circle key={`o${i}`} cx={p.x} cy={p.y} r={hoverIdx === i ? 5 : 3} fill="#2C6E9E" />
-        ))}
-        {data.map((d, i) => (
-          <rect
-            key={`hit${i}`}
-            x={padX + stepX * i - stepX / 2}
-            y={0}
-            width={stepX || width}
-            height={height}
-            fill="transparent"
-            onMouseEnter={() => setHoverIdx(i)}
-          />
-        ))}
-        {data.map((d, i) => (
-          <text key={`l${i}`} x={padX + stepX * i} y={height - 4} textAnchor="middle" fontSize="10" fill="var(--a-text-soft)">
-            {d.label}
-          </text>
-        ))}
+        <defs>
+          <linearGradient id="revBarGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#D4AF37" />
+            <stop offset="100%" stopColor="#A3811A" />
+          </linearGradient>
+          <linearGradient id="ordBarGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#9B2C3B" />
+            <stop offset="100%" stopColor="#7A1F2B" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3].map((i) => {
+          const y = pad.top + (i * plotH) / 3;
+          return <line key={i} x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="var(--a-border)" strokeDasharray="3 4" />;
+        })}
+        <line x1={pad.left} x2={width - pad.right} y1={baseY} y2={baseY} stroke="var(--a-border)" strokeWidth="1.5" />
+        {data.map((d, i) => {
+          const rev = Number(d.revenue || 0);
+          const ord = Number(d.orders || 0);
+          const revH = rev > 0 ? Math.max((rev / maxRevenue) * plotH, 8) : 4;
+          const ordH = ord > 0 ? Math.max((ord / maxOrders) * plotH, 8) : 4;
+          const cx = pad.left + slot * i + slot / 2;
+          const rx = cx - barW - gap / 2;
+          const ox = cx + gap / 2;
+          const isHover = hoverIdx === i;
+          return (
+            <g key={`grp-${i}`} onMouseEnter={() => setHoverIdx(i)} style={{ cursor: 'pointer' }}>
+              <rect x={rx} y={baseY - revH} width={barW} height={revH} rx="4" fill={rev > 0 ? 'url(#revBarGrad)' : '#e8e2d7'} opacity={hoverIdx == null || isHover ? 1 : 0.5} />
+              <rect x={ox} y={baseY - ordH} width={barW} height={ordH} rx="4" fill={ord > 0 ? 'url(#ordBarGrad)' : '#e8e2d7'} opacity={hoverIdx == null || isHover ? 1 : 0.5} />
+              {ord > 0 && (
+                <text x={ox + barW / 2} y={baseY - ordH - 5} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#7A1F2B">{ord}</text>
+              )}
+              <text x={cx} y={height - 6} textAnchor="middle" fontSize="10" fill="var(--a-text-soft)">{d.label}</text>
+            </g>
+          );
+        })}
       </svg>
       {active && (
         <div className="statistic-tooltip" style={{ left: `${(activeX / width) * 100}%` }}>
           <strong>{active.label}</strong>
           <span><i style={{ background: '#C9A227' }} />Revenue: {formatCurrency(active.revenue)}</span>
-          <span><i style={{ background: '#2C6E9E' }} />Orders: {active.orders}</span>
+          <span><i style={{ background: '#7A1F2B' }} />Orders: {active.orders}</span>
         </div>
       )}
       <div className="statistic-legend">
         <span><i style={{ background: '#C9A227' }} />Revenue</span>
-        <span><i style={{ background: '#2C6E9E' }} />Orders</span>
+        <span><i style={{ background: '#7A1F2B' }} />Orders</span>
       </div>
     </div>
   );
